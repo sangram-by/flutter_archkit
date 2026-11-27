@@ -1,3 +1,5 @@
+import '../../brand/brand_config.dart';
+
 class RenameConfig {
   final String? appName;
   final String? packageName;
@@ -20,6 +22,12 @@ class RenameConfig {
   final String? linuxAppName;
   final String? linuxPackageName;
 
+  /// Optional `icon:` section (launcher icon generation).
+  final IconConfig? icon;
+
+  /// Optional `splash:` section (native splash screen generation).
+  final SplashConfig? splash;
+
   const RenameConfig({
     this.appName,
     this.packageName,
@@ -34,7 +42,12 @@ class RenameConfig {
     this.windowsAppName,
     this.linuxAppName,
     this.linuxPackageName,
+    this.icon,
+    this.splash,
   });
+
+  /// The icon and splash settings as a single [BrandConfig].
+  BrandConfig get brand => BrandConfig(icon: icon, splash: splash);
 
   String? get effectiveAndroidAppName => androidAppName ?? appName;
   String? get effectiveAndroidPackageName => androidPackageName ?? packageName;
@@ -52,7 +65,11 @@ class RenameConfig {
   String? get effectiveLinuxAppName => linuxAppName ?? appName;
   String? get effectiveLinuxPackageName => linuxPackageName ?? packageName;
 
-  bool get hasAnyChange =>
+  /// Whether anything is configured: a rename, an icon, or a splash screen.
+  bool get hasAnyChange => hasRenameChange || !brand.isEmpty;
+
+  /// Whether the config asks for an app name or package/bundle id change.
+  bool get hasRenameChange =>
       (appName != null && appName!.isNotEmpty) ||
       (packageName != null && packageName!.isNotEmpty) ||
       (androidAppName != null && androidAppName!.isNotEmpty) ||

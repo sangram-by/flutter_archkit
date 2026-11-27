@@ -42,6 +42,79 @@ class ProcessService {
     );
   }
 
+  /// Exit codes a shell reports when the executable itself was not found
+  /// (127 on POSIX shells, 9009 on Windows `cmd`).
+  static bool _isCommandNotFound(int exitCode) =>
+      exitCode == 127 || exitCode == 9009;
+
+  /// Runs [tool] (for example `flutter` or `dart`). Only when the tool cannot
+  /// be found does it retry through `fvm <tool>`; a command that ran and
+  /// failed is never re-run.
+  Future<ProcessResult> _runTool(
+    String tool,
+    List<String> args, {
+    String? workingDirectory,
+  }) async {
+    try {
+      final result = await Process.run(
+        tool,
+        args,
+        workingDirectory: workingDirectory,
+        runInShell: true,
+      );
+      if (!_isCommandNotFound(result.exitCode)) return result;
+    } on ProcessException {
+      // fall through to FVM
+    }
+
+    try {
+      return await Process.run(
+        'fvm',
+        [tool, ...args],
+        workingDirectory: workingDirectory,
+        runInShell: true,
+      );
+    } on ProcessException {
+      // fall through to the plain tool so the caller sees its real error
+    }
+
+    return Process.run(
+      tool,
+      args,
+      workingDirectory: workingDirectory,
+      runInShell: true,
+    );
+  }
+
+  /// Runs `flutter <args>` in [workingDirectory].
+  Future<ProcessResult> runFlutter(
+    List<String> args, {
+    String? workingDirectory,
+  }) =>
+      _runTool('flutter', args, workingDirectory: workingDirectory);
+
+  /// Runs `dart <args>` in [workingDirectory].
+  Future<ProcessResult> runDart(
+    List<String> args, {
+    String? workingDirectory,
+  }) =>
+      _runTool('dart', args, workingDirectory: workingDirectory);
+
+  /// Adds [packages] to the project's `pubspec.yaml` with `dart pub add`.
+  ///
+  /// `dart pub add` is used instead of `flutter pub add` because the Flutter
+  /// tool exits with an error on Windows when Developer Mode (symlink
+  /// support) is off, even after the dependency was added successfully.
+  Future<ProcessResult> runFlutterPubAdd({
+    required String projectPath,
+    required List<String> packages,
+    bool dev = false,
+  }) =>
+      runDart(
+        ['pub', 'add', if (dev) '--dev', ...packages],
+        workingDirectory: projectPath,
+      );
+
   Future<ProcessResult> runFlutterCreate({
     required String name,
     required String organization,

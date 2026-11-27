@@ -30,6 +30,8 @@ Whether starting a greenfield project or scaling an existing production codebase
 - 🛣️ **Router Infrastructure**: Scaffolds Navigator 1.0/2.0, Go Router (with Bottom Navigation Shells), Auto Route, or GetX Routing.
 - 🌐 **Network Layer**: Scaffolds production Dio HTTP client with generic `ApiResponse<T>`, custom `ApiException`, interceptors, and typed contracts.
 - 🎯 **Multi-Flavor Environments**: Configures Android Flavors, iOS Schemes & `.xcconfig`, Dart `ServerConfig`, VS Code `launch.json`, and Android Studio run configurations.
+- ✏️ **App & Package Renamer**: Changes the app name and package / bundle ID across Android, iOS, Web, macOS, Windows, and Linux.
+- 🎨 **App Icon & Native Splash**: Generates launcher icons and native splash screens (per flavor, too) from the same YAML, with validation and automatic rollback.
 
 ---
 
@@ -46,6 +48,7 @@ Explore dedicated, in-depth documentation guides for each architecture pattern a
 | 🛣️ **[Route Systems Guide](doc/routing.md)** | Comprehensive setup for Go Router (with Bottom Nav Shell), Auto Route, GetX Routing, Navigator 1.0/2.0. |
 | 🌐 **[Production Network Layer Guide](doc/networking.md)** | Detailed guide for Dio HTTP client, `ApiResponse<T>`, `ApiException`, and interceptors. |
 | 🎯 **[Multi-Flavor Setup Guide](doc/multi_flavor.md)** | Complete guide for `archkit flavor`, `flavor.yaml`, Android Gradle, iOS Xcode schemes, & IDE run targets. |
+| 🎨 **[Branding Guide](doc/branding.md)** | App icon & native splash screen generation, per-flavor overrides, validation, and backup / rollback. |
 
 ---
 
@@ -81,6 +84,7 @@ Explore dedicated, in-depth documentation guides for each architecture pattern a
 | **Code Generation** | **`@Archkit` annotation parser**: Cascading generation of UseCases, Repositories, Remote DataSources, and Service interfaces |
 | **Multi-Flavor** | **Android** (`flavor.gradle.kts`), **iOS** (XCConfig, Schemes, `project.pbxproj`), **Dart** (`ServerConfig`), **IDE Run Configs** (VS Code & Android Studio) |
 | **App & Package Renamer** | **All 6 Platforms**: Android, iOS, Web, macOS, Windows, Linux + automated conversion to `flavor.yaml` |
+| **App Icon & Native Splash** | Powered by **`flutter_launcher_icons`** and **`flutter_native_splash`**: adaptive icons, dark-mode splash, Android 12 `auto_pad`, per-flavor overrides, validation, and rollback |
 | **Configuration** | **Smart `.metadata` tracking**: Auto-detects project architecture without passing repetitive flags |
 
 ---
@@ -95,7 +99,7 @@ Explore dedicated, in-depth documentation guides for each architecture pattern a
 | `archkit network` | `-n`, `--network` | Scaffolds production Dio HTTP network layer | `archkit network --override` |
 | `archkit generate` | `g`, `gen`, `-g` | Generates domain & data layer methods for `@Archkit` annotations | `archkit g -p lib/features/auth` |
 | `archkit flavor` | `-fl`, `--flavor` | Configures multi-flavor environments (Android, iOS, Dart, IDEs) | `archkit flavor --init` or `archkit -fl` |
-| `archkit rename` | `-rn`, `--rename` | Renames app name and package/bundle ID across all 6 platforms | `archkit rename --init` or `archkit rename` |
+| `archkit rename` | `-rn`, `--rename` | Renames app name and package/bundle ID across all 6 platforms, and generates app icon & native splash | `archkit rename --init` or `archkit rename --only icon,splash` |
 
 ---
 
@@ -115,7 +119,7 @@ Add `flutter_archkit` to your Flutter project's `pubspec.yaml` under `dev_depend
 
 ```yaml
 dev_dependencies:
-  flutter_archkit: ^0.2.1
+  flutter_archkit: ^0.3.0
 ```
 
 Then run:
@@ -279,6 +283,7 @@ archkit flavor --init
 archkit flavor --validate
 
 # Generate Android, iOS, Dart, and IDE flavor files
+# (and per-flavor icons / splash screens if flavor.yaml has brand, icon, or splash)
 archkit flavor
 ```
 
@@ -325,6 +330,13 @@ package_name: "com.example.my_awesome_app"
 # linux:
 #   app_name: "My Awesome App Linux"
 #   package_name: "com.example.my_awesome_app"
+
+# Optional: app icon and native splash (see doc/branding.md)
+# icon:
+#   image: "assets/logo.png"
+# splash:
+#   color: "#FFFFFF"
+#   image: "assets/logo.png"
 ```
 
 #### Step 2: Apply the Rename Across All Platforms
@@ -333,6 +345,9 @@ archkit rename
 
 # Or via Dart run
 dart run flutter_archkit:rename
+
+# Run only some steps: rename, icon, splash
+archkit rename --only icon,splash
 ```
 
 This automatically modifies:
@@ -342,6 +357,17 @@ This automatically modifies:
 - **macOS**: `macos/Runner/Configs/AppInfo.xcconfig` (`PRODUCT_NAME` & `PRODUCT_BUNDLE_IDENTIFIER`), `Info.plist`, and `project.pbxproj`.
 - **Windows**: `windows/runner/Runner.rc` (`FileDescription`, `InternalName`, `ProductName`) and `windows/runner/main.cpp`.
 - **Linux**: `linux/my_application.cc` (`gtk_header_bar_set_title`, `gtk_window_set_title`) and `linux/CMakeLists.txt` (`APPLICATION_ID`).
+
+#### App Icon & Native Splash Screen
+
+When `rename.yaml` has an `icon:` and/or `splash:` section, `archkit rename` also generates launcher icons and the native splash screen by delegating to [`flutter_launcher_icons`](https://pub.dev/packages/flutter_launcher_icons) and [`flutter_native_splash`](https://pub.dev/packages/flutter_native_splash). Those packages are added to your `dev_dependencies` automatically when missing.
+
+- The config is validated first (missing files, bad colors, unknown keys), with every problem reported at once.
+- The project is backed up before the run and **rolled back automatically** if any step fails (`--no-backup` to skip).
+- `--keep-configs` keeps the generated worker YAML files for debugging.
+- `auto_pad: true` pads the Android 12 splash image so it is not cropped by the circular mask.
+
+See the full **[Branding Guide](doc/branding.md)** for every option.
 
 #### Step 3: Transition to Multi-Flavor Environments (`archkit flavor --init`)
 If you decide to enable multi-flavor environments later, simply run:
@@ -354,7 +380,25 @@ dart run flutter_archkit:setup_flavor --init
 
 `flutter_archkit` will **automatically detect** your existing `rename.yaml` (or `rename.yml`), generate a `flavor.yaml` pre-configured with `dev` and `prod` environments matching your desired app and package names, and **automatically remove `rename.yaml`**.
 
-From then on, `flavor.yaml` is your single source of truth for all app names, bundle IDs, and multi-environment configurations!
+Your `icon:` and `splash:` sections are carried over into a shared `brand:` section. Each flavor can then override any icon or splash key:
+
+```yaml
+brand:
+  icon:
+    image: "assets/logo.png"
+  splash:
+    color: "#1E78DC"
+
+flavors:
+  dev:
+    # ...
+    icon:
+      image: "assets/logo_dev.png"   # dev-only icon
+    splash:
+      color: "#E67814"               # dev-only splash color
+```
+
+From then on, `flavor.yaml` is your single source of truth for all app names, bundle IDs, icons, splash screens, and multi-environment configurations!
 
 ---
 

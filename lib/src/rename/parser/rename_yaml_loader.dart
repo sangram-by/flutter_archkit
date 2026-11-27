@@ -1,5 +1,8 @@
 import 'dart:io';
 import 'package:yaml/yaml.dart';
+import '../../brand/brand_config.dart';
+import '../../brand/brand_exceptions.dart';
+import '../../brand/brand_yaml_parser.dart';
 import 'rename_config.dart';
 import 'rename_exceptions.dart';
 
@@ -107,7 +110,17 @@ class RenameYamlLoader {
       linuxPackageName = linuxMap['package_name']?.toString().trim();
     }
 
+    // Icon & splash (optional)
+    late final BrandConfig brand;
+    try {
+      brand = BrandYamlParser.parseFrom(root);
+    } on BrandConfigException catch (e) {
+      throw RenameYamlParseException('in "$_path" — ${e.message}');
+    }
+
     final config = RenameConfig(
+      icon: brand.icon,
+      splash: brand.splash,
       appName: (appName != null && appName.isNotEmpty) ? appName : null,
       packageName:
           (packageName != null && packageName.isNotEmpty) ? packageName : null,
@@ -150,7 +163,7 @@ class RenameYamlLoader {
     if (!config.hasAnyChange) {
       throw RenameYamlParseException(
         'No valid configuration found in "$_path".\n'
-        'Please specify "app_name", "package_name", or platform-specific overrides (e.g. android:, ios:).',
+        'Please specify "app_name", "package_name", platform-specific overrides (e.g. android:, ios:), or an "icon:" / "splash:" section.',
       );
     }
 

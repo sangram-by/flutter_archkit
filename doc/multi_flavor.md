@@ -14,7 +14,11 @@ archkit flavor --init
 archkit flavor --validate
 
 # 3. Generate Android, iOS, Dart, and IDE flavor files
+#    (plus icons and splash screens when flavor.yaml has brand/icon/splash)
 archkit flavor
+
+# Run only some steps: flavor, icon, splash
+archkit flavor --only icon,splash
 
 # Alias
 archkit -fl
@@ -46,6 +50,31 @@ flavors:
     ios:
       bundleId: "com.example.app"
 ```
+
+### 🎨 Icons & Splash Screens per Flavor
+
+`flavor.yaml` can also hold your app icon and native splash configuration: a shared `brand:` section plus optional per-flavor `icon:` / `splash:` overrides that are deep-merged over it.
+
+```yaml
+brand:
+  icon:
+    image: "assets/logo.png"
+  splash:
+    color: "#1E78DC"
+    image: "assets/logo.png"
+
+flavors:
+  dev:
+    # ...app / android / ios as above...
+    icon:
+      image: "assets/logo_dev.png"
+    splash:
+      color: "#E67814"
+  prod:
+    # ...uses the shared brand as is...
+```
+
+`archkit flavor` then generates icons and splash screens for every flavor (use `--only flavor,icon,splash` to run a subset). See the **[Branding Guide](branding.md)** for every key, per-flavor iOS wiring, validation, and backup / rollback.
 
 ---
 

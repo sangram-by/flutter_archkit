@@ -38,6 +38,16 @@ class RenameToFlavorConverter {
 
     final buffer = StringBuffer();
     buffer.writeln('# Converted from rename configuration by flutter_archkit');
+
+    // Carry the icon & splash over so they stay in the single source of truth.
+    // Flavors can override individual keys with their own icon:/splash:.
+    final brandLines = config.brand.toYamlLines(indent: 2);
+    if (brandLines.isNotEmpty) {
+      buffer.writeln('brand:');
+      brandLines.forEach(buffer.writeln);
+      buffer.writeln();
+    }
+
     buffer.writeln('flavors:');
     buffer.writeln('  dev:');
     buffer.writeln('    app:');

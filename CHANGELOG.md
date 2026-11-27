@@ -1,3 +1,18 @@
+## 0.3.0
+
+* **App Icon & Native Splash Screen (`archkit rename` / `archkit flavor`)**:
+  * `rename.yaml` now accepts `icon:` and `splash:` sections. `archkit rename` renames the app and generates launcher icons and the native splash screen in one run.
+  * Icon and splash generation is delegated to `flutter_launcher_icons` and `flutter_native_splash`. Both are added with `dart pub add` when missing, so generation does not require Windows Developer Mode. If `dart` is not found, `fvm dart` is used as a fallback.
+  * `flavor.yaml` gains a shared top-level `brand:` section (`icon:` / `splash:`) and per-flavor `icon:` / `splash:` overrides that are deep-merged over it. `archkit flavor` generates per-flavor icons and splash screens.
+  * Per-flavor iOS support: `AppIcon-<flavor>` asset sets, `LaunchScreen<Flavor>.storyboard`, `LAUNCH_SCREEN_STORYBOARD` in each flavor `.xcconfig`, and `UILaunchStoryboardName` in `Info.plist`.
+  * Converting `rename.yaml` to `flavor.yaml` (`archkit flavor --init`) now carries `icon:` and `splash:` into the `brand:` section.
+  * Validation (`--validate` and before every run) reports all problems at once with full key paths: unknown keys, wrong types, missing image files, invalid hex colors, `scaling` range, gravity, content mode, branding mode, incomplete adaptive icon pairs.
+  * Automatic backup and rollback of `pubspec.yaml` and platform folders if any step fails. Build and dependency folders are skipped. A leftover `.archkit_backup` stops the next run.
+  * New flags on both commands: `--only` (select steps), `--[no-]backup`, and `--keep-configs`.
+  * `splash.auto_pad` pads the Android 12 splash image (transparent 1152x1152 canvas, `scaling` default `0.65`) so it is not cropped by the circular mask. Only the Android 12 images are padded.
+  * Added the `image` package dependency (used for `auto_pad`).
+  * New guide: `doc/branding.md`.
+
 ## 0.2.2
 
 * **Package & App Name Renamer (`archkit rename` / `archkit -rn` / `dart run flutter_archkit:rename`)**:

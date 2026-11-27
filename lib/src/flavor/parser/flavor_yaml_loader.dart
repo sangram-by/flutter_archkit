@@ -1,5 +1,8 @@
 import 'dart:io';
 import 'package:yaml/yaml.dart';
+import '../../brand/brand_config.dart';
+import '../../brand/brand_exceptions.dart';
+import '../../brand/brand_yaml_parser.dart';
 import 'flavor_config.dart';
 import 'flavor_exceptions.dart';
 
@@ -8,6 +11,14 @@ import 'flavor_exceptions.dart';
 ///
 /// Expected file shape:
 /// ```yaml
+/// # Optional: icon & splash shared by every flavor
+/// brand:
+///   icon:
+///     image: assets/logo.png
+///   splash:
+///     color: "#FFFFFF"
+///     image: assets/logo.png
+///
 /// flavors:
 ///   dev:
 ///     app:
@@ -17,6 +28,9 @@ import 'flavor_exceptions.dart';
 ///       applicationId: "com.example.myapp.dev"
 ///     ios:
 ///       bundleId: "com.example.myapp.dev"
+///     # Optional: overrides merged on top of `brand:`
+///     icon:
+///       image: assets/logo_dev.png
 /// ```
 class FlavorYamlLoader {
   final String projectRoot;
@@ -30,34 +44,7 @@ class FlavorYamlLoader {
   /// Throws [FlavorYamlNotFoundException], [FlavorYamlEmptyException],
   /// or [FlavorYamlParseException] on failure.
   Future<List<FlavorConfig>> load() async {
-    var file = File(_path);
-
-    if (!await file.exists()) {
-      if (fileName == 'flavor.yaml') {
-        final ymlFile = File('$projectRoot/flavor.yml');
-        if (await ymlFile.exists()) {
-          file = ymlFile;
-        } else {
-          throw FlavorYamlNotFoundException(_path);
-        }
-      } else {
-        throw FlavorYamlNotFoundException(_path);
-      }
-    }
-
-    final raw = await file.readAsString();
-
-    late final YamlDocument doc;
-    try {
-      doc = loadYamlDocument(raw);
-    } on YamlException catch (e) {
-      throw FlavorYamlParseException('invalid YAML syntax in "$_path" — $e');
-    }
-
-    final root = doc.contents.value;
-    if (root is! YamlMap || !root.containsKey('flavors')) {
-      throw FlavorYamlEmptyException(_path);
-    }
+    final root = await _readRoot();
 
     final flavorsNode = root['flavors'];
     if (flavorsNode is! YamlMap || flavorsNode.isEmpty) {
@@ -129,6 +116,13 @@ class FlavorYamlLoader {
       final androidAppName = (androidNode['appName'] ?? androidNode['name'])?.toString().trim();
       final iosAppName = (iosNode['appName'] ?? iosNode['name'])?.toString().trim();
 
+      late final BrandConfig brandOverride;
+      try {
+        brandOverride = BrandYamlParser.parseFrom(value, path: 'flavors.$name');
+      } on BrandConfigException catch (e) {
+        throw FlavorYamlParseException(e.message);
+      }
+
       result.add(
         FlavorConfig(
           name: name,
@@ -142,10 +136,83 @@ class FlavorYamlLoader {
           applicationId: applicationId.trim(),
           bundleId: bundleId.trim(),
           baseUrl: baseUrl.trim(),
+          brand: brandOverride,
         ),
       );
     }
 
     return result;
+  }
+
+  /// Reads the shared `brand:` section and the per-flavor `icon:` / `splash:`
+  /// overrides. Files without any of these yield an empty
+  /// [FlavorBrandConfig].
+  Future<FlavorBrandConfig> loadBrand() async {
+    final flavors = await load();
+    final root = await _readRoot();
+
+    var shared = BrandConfig.empty;
+    final brandNode = root['brand'];
+    if (brandNode != null) {
+      if (brandNode is! YamlMap) {
+        throw FlavorYamlParseException(
+          '"brand" must be a map with optional "icon" and "splash" sections',
+        );
+      }
+      for (final key in brandNode.keys) {
+        if (key != 'icon' && key != 'splash') {
+          throw FlavorYamlParseException(
+            'unknown key "brand.$key". Allowed keys: icon, splash',
+          );
+        }
+      }
+      try {
+        shared = BrandYamlParser.parseFrom(brandNode, path: 'brand');
+      } on BrandConfigException catch (e) {
+        throw FlavorYamlParseException(e.message);
+      }
+    }
+
+    return FlavorBrandConfig(
+      shared: shared,
+      overrides: {
+        for (final flavor in flavors)
+          if (!flavor.brand.isEmpty) flavor.name: flavor.brand,
+      },
+    );
+  }
+
+  /// Locates, reads and parses the YAML document, returning its root map.
+  Future<YamlMap> _readRoot() async {
+    var file = File(_path);
+
+    if (!await file.exists()) {
+      if (fileName == 'flavor.yaml') {
+        final ymlFile = File('$projectRoot/flavor.yml');
+        if (await ymlFile.exists()) {
+          file = ymlFile;
+        } else {
+          throw FlavorYamlNotFoundException(_path);
+        }
+      } else {
+        throw FlavorYamlNotFoundException(_path);
+      }
+    }
+
+    final raw = await file.readAsString();
+
+    late final YamlDocument doc;
+    try {
+      doc = loadYamlDocument(raw);
+    } on YamlException catch (e) {
+      throw FlavorYamlParseException('invalid YAML syntax in "$_path" — $e');
+    }
+
+    final root = doc.contents.value;
+    if (root is! YamlMap || !root.containsKey('flavors')) {
+      throw FlavorYamlEmptyException(_path);
+    }
+
+    return root;
   }
 }
