@@ -2,7 +2,11 @@
 
 `archkit rename` and `archkit flavor` can generate **launcher icons** and **native splash screens** from the same YAML file that holds your app name and package / bundle ID. One file describes the whole brand.
 
-Icon and splash generation is delegated to the well-tested [`flutter_launcher_icons`](https://pub.dev/packages/flutter_launcher_icons) and [`flutter_native_splash`](https://pub.dev/packages/flutter_native_splash) packages. `archkit` validates your config, writes their config files for you, runs them, and rolls everything back if something fails.
+archkit writes the Android and iOS files itself. It adds **no packages** to your `pubspec.yaml` and runs **no external tool**. Icons and splash screens are produced from your images with the `image` package that archkit already uses, and the Xcode project is edited with `dart_xcodeproj`.
+
+Only **Android and iOS** are generated. Web, Windows and macOS are skipped with a warning.
+
+`archkit` validates your config, writes the files, and rolls everything back if something fails.
 
 ---
 
@@ -37,8 +41,6 @@ splash:
   auto_pad: true
 ```
 
-`flutter_launcher_icons` and `flutter_native_splash` are added to your `dev_dependencies` automatically (`dart pub add --dev`) when they are missing. If `dart` is not on your `PATH`, `archkit` falls back to `fvm dart`.
-
 ---
 
 ## 🧭 Choosing What Runs (`--only`)
@@ -55,7 +57,6 @@ archkit rename --only rename,icon     # name/package + icons
 | :--- | :--- | :--- |
 | `--only` | all | Run a subset of steps (`rename`, `icon`, `splash`; for flavor: `flavor`, `icon`, `splash`). |
 | `--[no-]backup` | `--backup` | Back up the project before changing it and restore it if a step fails. |
-| `--keep-configs` | off | Keep the generated `flutter_launcher_icons*.yaml` and `flutter_native_splash*.yaml` in the project root (handy for debugging). They are deleted by default. |
 
 If a config has no `icon:` / `splash:` section, that step is skipped.
 
@@ -65,16 +66,31 @@ If a config has no `icon:` / `splash:` section, that step is skipped.
 
 | Key | Type | Description |
 | :--- | :--- | :--- |
-| `image` | path | Main icon image (1024x1024 PNG recommended). |
+| `image` | path | Main icon image (1024x1024 PNG recommended). Used for every platform unless overridden. |
 | `android_image` / `ios_image` | path | Platform-specific replacements for `image`. |
-| `android` / `ios` | bool | Enable or disable a platform (default: both enabled, if the folder exists). |
-| `adaptive_background` | hex color or path | Android adaptive icon background. |
+| `android` / `ios` | bool | Enable or disable a platform (default: enabled when its folder exists). |
+| `adaptive_background` | hex color or path | Android adaptive icon background. A hex color is written as a color resource; a path is written as a drawable. |
 | `adaptive_foreground` | path | Android adaptive icon foreground. Must be paired with `adaptive_background`. |
-| `adaptive_monochrome` | path | Android 13 themed icon layer. |
-| `min_sdk_android` | int | Default `21`. |
-| `remove_alpha_ios` | bool | Strip transparency for the iOS App Store. |
-| `ios_background_color` | hex color | Used with `remove_alpha_ios`. |
-| `web` / `windows` / `macos` | bool | Generate icons for those platforms from `image`. |
+| `adaptive_monochrome` | path | Android 13+ themed icon layer. |
+| `min_sdk_android` | int | Recorded as an XML comment in the adaptive icon file. It does not change any output. |
+| `remove_alpha_ios` | bool | Flatten the iOS marketing icon onto `ios_background_color` (App Store rules forbid transparency). |
+| `ios_background_color` | hex color | Background used with `remove_alpha_ios` (default `#FFFFFF`). |
+| `web` / `windows` / `macos` | bool | Not generated yet. archkit prints a warning and skips them. |
+
+### What gets written
+
+- **Android** (`android/app/src/main/res/`):
+  - `mipmap-mdpi` to `mipmap-xxxhdpi/ic_launcher.png` (48 to 192 px).
+  - `drawable-*/ic_launcher_foreground.png` (adaptive layers, 108 to 432 px). The logo is inset by 16dp on each side of the 108dp layer, so it stays inside the visible area on every launcher mask.
+  - `mipmap-anydpi-v26/ic_launcher.xml` (the adaptive icon), plus `ic_launcher_monochrome` when set.
+  - `values/ic_launcher_background.xml` for a hex background, or `drawable-*/ic_launcher_background.png` for an image.
+- **iOS** (`ios/Runner/Assets.xcassets/AppIcon.appiconset/`): the full set of 18 sizes with a matching `Contents.json`.
+
+The adaptive inset is fixed at 16dp and is not a YAML option.
+
+For a clean adaptive icon, use a **transparent** `adaptive_foreground` PNG. A source image with a solid background will show as a square inside the adaptive background color.
+
+---
 
 ## 💦 `splash:` Reference
 
@@ -82,11 +98,11 @@ If a config has no `icon:` / `splash:` section, that step is skipped.
 | :--- | :--- | :--- |
 | `color` | hex color | Background color (default `#FFFFFF`). |
 | `image` | path | Centered splash image. |
-| `dark_color` / `dark_image` | hex color / path | Dark mode variants. |
+| `dark_color` / `dark_image` | hex color / path | Dark mode variants (Android `drawable-night` and `values-night-v31`, iOS dark appearance). |
 | `gravity` | string | Android image gravity (`center`, `fill`, `bottom`, ...). |
-| `ios_content_mode` | string | iOS content mode (`center`, `scaleAspectFit`, ...). |
-| `fullscreen` | bool | Hide the status bar during the splash. |
-| `android` / `ios` / `web` | bool | Enable or disable a platform. |
+| `ios_content_mode` | string | iOS content mode (`center`, `scaleAspectFit`, ...). Default `center`. |
+| `fullscreen` | bool | Hide the status bar during the splash (Android). |
+| `android` / `ios` / `web` | bool | Enable or disable a platform. `web` is not generated yet. |
 | `branding` / `branding_dark` | path | Image shown at the bottom. |
 | `branding_mode` | string | `bottom`, `bottomRight` or `bottomLeft`. |
 | `branding_bottom_padding` | number | Padding below the branding image. |
@@ -94,11 +110,24 @@ If a config has no `icon:` / `splash:` section, that step is skipped.
 | `scaling` | number in (0, 1] | Scale used by `auto_pad` (default `0.65`). |
 | `android_12` | map | Android 12 overrides: `color`, `image`, `dark_color`, `dark_image`, `icon_background_color`, `icon_background_color_dark`, `branding`, `branding_dark`. |
 
-When Android is enabled, an `android_12:` block is always emitted. Any value you do not set falls back to the main `color` / `image`.
+Any Android 12 value you do not set falls back to the main `color` / `image`.
+
+### What gets written
+
+- **Android** (`android/app/src/main/res/`):
+  - `drawable/launch_background.xml` and `drawable-v21/launch_background.xml` (same content; Flutter's template ships a `v21` copy that would otherwise win on API 21+).
+  - `drawable-night/launch_background.xml` and `drawable-night-v21/launch_background.xml` when a dark color or image is set.
+  - `drawable-nodpi/launch_image*.png` and `launch_branding*.png` for the images.
+  - `values/styles.xml`: the `LaunchTheme` style gets its `windowBackground` set. Other styles and items in the file are kept.
+  - `values-v31/styles.xml` and `values-night-v31/styles.xml`: the Android 12 splash attributes, with `drawable-nodpi/android12splash*.png` as the icon.
+- **iOS** (`ios/Runner/`):
+  - `Base.lproj/LaunchScreen.storyboard` (`LaunchScreen<Flavor>.storyboard` for flavors). The logo is left out when there is no `image`.
+  - `Assets.xcassets/LaunchBackground.imageset` (with a dark variant when `dark_color` is set) and `Assets.xcassets/LaunchImage.imageset` (1x, 2x and 3x, with a dark variant when `dark_image` is set).
+  - The storyboard is added to the `Runner` target's resources.
 
 ### `auto_pad` (Android 12 only)
 
-Android 12 crops the splash icon into a circle, which cuts off logos that fill the whole image. With `auto_pad: true`, `archkit` places the Android 12 image on a transparent 1152x1152 canvas (keeping its aspect ratio, scaled by `scaling`), writes the result to `.dart_tool/archkit/`, and points `flutter_native_splash` at it. Your source assets are never modified, and the temporary files are removed afterwards.
+Android 12 crops the splash icon into a circle, which cuts off logos that fill the whole image. With `auto_pad: true`, archkit places the Android 12 image on a transparent 1152x1152 canvas (keeping its aspect ratio, scaled by `scaling`) and writes the result straight into `drawable-nodpi/android12splash.png`. Your source assets are never modified.
 
 Only the Android 12 images are padded. The regular splash images on every platform are left untouched.
 
@@ -151,9 +180,9 @@ archkit flavor              # flavor setup + per-flavor icons + per-flavor splas
 
 ### What gets generated per flavor
 
-- **Android**: `android/app/src/<flavor>/res/` with its own launcher icons and splash resources.
-- **iOS icons**: an `AppIcon-<flavor>` asset set, selected through the `ASSETCATALOG_COMPILER_APPICON_NAME` setting of each `*-<flavor>` build configuration.
-- **iOS splash**: a `LaunchScreen<Flavor>.storyboard` for each flavor. `archkit` then sets `LAUNCH_SCREEN_STORYBOARD` in `ios/Flutter/{Debug,Profile,Release}-<flavor>.xcconfig` and sets `UILaunchStoryboardName` in `Info.plist` to `$(LAUNCH_SCREEN_STORYBOARD)`. This step is idempotent and only runs when per-flavor storyboards exist.
+- **Android**: `android/app/src/<flavor>/res/` with its own launcher icons and splash resources. Android merges these over `main`.
+- **iOS icons**: an `AppIcon-<flavor>` asset set. Each `Debug-<flavor>`, `Profile-<flavor>` and `Release-<flavor>` build configuration gets `ASSETCATALOG_COMPILER_APPICON_NAME` pointing at it.
+- **iOS splash**: a `LaunchScreen<Flavor>.storyboard` (for example `LaunchScreenDev`) with its own `LaunchImage<Flavor>` and `LaunchBackground<Flavor>` sets. archkit then sets `LAUNCH_SCREEN_STORYBOARD` in `ios/Flutter/{Debug,Profile,Release}-<flavor>.xcconfig` and sets `UILaunchStoryboardName` in `Info.plist` to `$(LAUNCH_SCREEN_STORYBOARD)`. This step is idempotent and only runs when per-flavor storyboards exist.
 
 ### Converting `rename.yaml` to `flavor.yaml`
 
@@ -179,6 +208,16 @@ If a previous run was interrupted and left `.archkit_backup/` behind, the next r
 
 Use `--no-backup` to skip this safety net (for example when the project is already under version control).
 
+### Cleanup of leftover files from other tools
+
+If the project was previously branded with `flutter_launcher_icons` or `flutter_native_splash`, archkit removes the files that would break the build or hide the new assets:
+
+- A duplicate `ic_launcher_background` color in `values/colors.xml` (Android fails with "Duplicate resources").
+- Density and night copies of `android12splash.png` / `launch_image.png` outside `drawable-nodpi` (those folders win over `nodpi` on most devices).
+- Stale `drawable-night*` launch backgrounds when no dark splash is configured.
+
+Unused older assets such as `splash.png` or `background.png` are left alone; delete them by hand if you no longer need them.
+
 ---
 
 ## 🔍 Troubleshooting
@@ -186,7 +225,12 @@ Use `--no-backup` to skip this safety net (for example when the project is alrea
 | Symptom | Fix |
 | :--- | :--- |
 | `file not found` during validation | Paths are relative to the project root. Check the spelling and that the file is committed. |
+| Android build: `Duplicate resources` for `ic_launcher_background` | Re-run `archkit rename --only icon` (or `archkit flavor --only icon`). archkit removes the old color definition automatically. |
 | Android 12 splash icon looks cropped | Enable `auto_pad: true` and tune `scaling`. |
-| Need to see the generated worker configs | Run with `--keep-configs`. |
-| `flutter` not found | Install Flutter or `fvm`; `archkit` tries `fvm flutter` / `fvm dart` as a fallback. |
+| Adaptive icon shows a square inside a colored circle | Use a transparent PNG for `adaptive_foreground`, or set `adaptive_background` to the same color as the logo background. |
+| Device still shows the old icon or splash | Uninstall the app (launchers cache icons), then `flutter clean` and reinstall. |
+| Icon or splash skipped for web, Windows or macOS | Expected. Only Android and iOS are generated for now. |
+| iOS build still shows the old icon | Clean the build (`flutter clean`), then check that the `*-<flavor>` build configurations in Xcode use the `AppIcon-<flavor>` set. |
+| iOS splash storyboard not listed in Xcode | Open `ios/Runner.xcworkspace` once to confirm the file is in the Runner target's resources. |
 | Run refuses to start because of `.archkit_backup` | A previous run was interrupted. Restore from or delete that folder first. |
+| `flutter` not found | Not needed for brand generation. archkit only uses it for project creation and the `fvm` fallback there. |

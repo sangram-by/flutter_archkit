@@ -4,7 +4,7 @@ import '../parser/flavor_config.dart';
 
 /// Points every iOS flavor at its own launch screen.
 ///
-/// `flutter_native_splash` writes one storyboard per flavor
+/// The splash generator writes one storyboard per flavor
 /// (`LaunchScreen<Flavor>.storyboard`, flavor name capitalized) but leaves it to
 /// the project to choose which one a build uses. This patcher automates the
 /// manual Xcode steps from its documentation:
@@ -28,7 +28,7 @@ class IosBrandPatcher {
 
   IosBrandPatcher({required this.flavors, this.projectRoot = '.'});
 
-  /// The storyboard `flutter_native_splash` creates for [flavor].
+  /// The storyboard the splash generator creates for [flavor].
   static String storyboardName(String flavor) {
     if (flavor.isEmpty) return _defaultStoryboard;
     return '$_defaultStoryboard${flavor[0].toUpperCase()}'

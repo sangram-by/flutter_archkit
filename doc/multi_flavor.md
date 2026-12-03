@@ -53,7 +53,7 @@ flavors:
 
 ### 🎨 Icons & Splash Screens per Flavor
 
-`flavor.yaml` can also hold your app icon and native splash configuration: a shared `brand:` section plus optional per-flavor `icon:` / `splash:` overrides that are deep-merged over it.
+`flavor.yaml` can also hold your app icon and native splash configuration: a shared `brand:` section plus optional per-flavor `icon:` / `splash:` overrides that are deep-merged over it. archkit generates Android and iOS assets itself (no packages are added to the app).
 
 ```yaml
 brand:

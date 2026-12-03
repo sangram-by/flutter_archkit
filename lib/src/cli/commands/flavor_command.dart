@@ -31,19 +31,14 @@ class FlavorCommand extends Command<int> {
         allowed: const ['flavor', 'icon', 'splash'],
         allowedHelp: const {
           'flavor': 'Android/iOS flavors, ServerConfig, and IDE run configs',
-          'icon': 'Launcher icons (flutter_launcher_icons)',
-          'splash': 'Native splash screens (flutter_native_splash)',
+          'icon': 'Launcher icons (Android & iOS)',
+          'splash': 'Native splash screens (Android & iOS)',
         },
       )
       ..addFlag(
         'backup',
         help: 'Back up the project and roll back automatically if a step fails',
         defaultsTo: true,
-      )
-      ..addFlag(
-        'keep-configs',
-        help: 'Keep the generated flutter_launcher_icons / flutter_native_splash YAML files',
-        negatable: false,
       )
       ..addFlag(
         'init',
@@ -202,20 +197,19 @@ flavors:
         targets: targets,
         steps: steps,
         backup: argResults?['backup'] as bool? ?? true,
-        keepConfigs: argResults?['keep-configs'] as bool? ?? false,
         extraBackupTargets: BrandGenerator.flavorBackupTargets,
         log: logger.info,
         warn: logger.warn,
       );
 
       // The flavor setup runs first (inside the backup) so the iOS build
-      // configurations exist before flutter_launcher_icons edits them.
+      // configurations exist before the AppIcon settings are written to them.
       final summary = await brandGenerator.run(
         beforeBrand: runFlavor ? generator.run : null,
       );
 
       // Point each flavor's iOS build at its own launch screen (no-op unless
-      // flutter_native_splash created per-flavor storyboards).
+      // per-flavor storyboards were generated).
       await IosBrandPatcher(flavors: flavors, projectRoot: projectPath).run();
 
       if (summary.iconTargets.isNotEmpty) {

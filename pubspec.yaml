@@ -1,15 +1,19 @@
 name: flutter_archkit
-description: An automated Flutter architecture generator (Clean, MVVM, MVC with Bloc, Cubit, Riverpod, Provider, GetX), feature module generator, and multi-flavor CLI configuration tool.
+description: >-
+  Flutter CLI toolkit for Clean / MVVM / MVC scaffolding, feature modules,
+  routing, Dio networking, multi-flavor setup, app rename, and native Android
+  / iOS launcher icons and splash screens (no extra packages required).
 version: 0.3.0
-homepage: https://github.com/Sangramdeve/flutter_archkit
-repository: https://github.com/Sangramdeve/flutter_archkit
-issue_tracker: https://github.com/Sangramdeve/flutter_archkit/issues
+homepage: https://github.com/sangram-by/flutter_archkit
+repository: https://github.com/sangram-by/flutter_archkit
+issue_tracker: https://github.com/sangram-by/flutter_archkit/issues
+documentation: https://github.com/sangram-by/flutter_archkit/tree/master/doc
 topics:
   - flutter
   - architecture
   - clean-architecture
-  - mvvm
   - flavor
+  - cli
 
 environment:
   sdk: ">=3.0.0 <4.0.0"

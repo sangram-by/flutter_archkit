@@ -1,3 +1,14 @@
+# Optional shared brand for every flavor (see ../doc/branding.md).
+# brand:
+#   icon:
+#     image: assets/logo.png
+#     adaptive_background: "#1E78DC"
+#     adaptive_foreground: assets/logo.png
+#   splash:
+#     color: "#1E78DC"
+#     image: assets/logo.png
+#     auto_pad: true
+
 flavors:
   dev:
     app:
@@ -7,6 +18,11 @@ flavors:
       applicationId: "com.example.app.dev"
     ios:
       bundleId: "com.example.app.dev"
+    # Optional per-flavor overrides (deep-merged over brand:):
+    # icon:
+    #   image: assets/logo_dev.png
+    # splash:
+    #   color: "#E67814"
 
   prod:
     app:

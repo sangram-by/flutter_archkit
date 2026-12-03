@@ -93,28 +93,6 @@ class ProcessService {
   }) =>
       _runTool('flutter', args, workingDirectory: workingDirectory);
 
-  /// Runs `dart <args>` in [workingDirectory].
-  Future<ProcessResult> runDart(
-    List<String> args, {
-    String? workingDirectory,
-  }) =>
-      _runTool('dart', args, workingDirectory: workingDirectory);
-
-  /// Adds [packages] to the project's `pubspec.yaml` with `dart pub add`.
-  ///
-  /// `dart pub add` is used instead of `flutter pub add` because the Flutter
-  /// tool exits with an error on Windows when Developer Mode (symlink
-  /// support) is off, even after the dependency was added successfully.
-  Future<ProcessResult> runFlutterPubAdd({
-    required String projectPath,
-    required List<String> packages,
-    bool dev = false,
-  }) =>
-      runDart(
-        ['pub', 'add', if (dev) '--dev', ...packages],
-        workingDirectory: projectPath,
-      );
-
   Future<ProcessResult> runFlutterCreate({
     required String name,
     required String organization,

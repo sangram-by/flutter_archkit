@@ -39,7 +39,7 @@ void main() {
   });
   tearDown(() => project.delete());
 
-  test('storyboard names follow flutter_native_splash (capitalized flavor)', () {
+  test('storyboard names capitalize the flavor (LaunchScreenDev)', () {
     expect(IosBrandPatcher.storyboardName('dev'), 'LaunchScreenDev');
     expect(IosBrandPatcher.storyboardName('STAGING'), 'LaunchScreenStaging');
   });

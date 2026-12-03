@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:flutter_archkit/src/services/process_service.dart';
 import 'package:image/image.dart' as img;
 import 'package:path/path.dart' as p;
 
@@ -39,7 +38,7 @@ class TestProject {
     if (dir.existsSync()) dir.deleteSync(recursive: true);
   }
 
-  /// Creates a project with pubspec, android/, ios/ and a logo asset.
+  /// Creates a project with pubspec, android/, ios/ and logo assets.
   static TestProject create({
     String pubspec = '''
 name: demo
@@ -64,55 +63,8 @@ dev_dependencies:
     if (ios) {
       project.write('ios/Runner/Info.plist', 'original-plist');
     }
-    writePng(project.file('assets/logo.png'));
-    writePng(project.file('assets/logo_dev.png'));
+    writePng(project.file('assets/logo.png'), width: 1024, height: 1024);
+    writePng(project.file('assets/logo_dev.png'), width: 1024, height: 1024);
     return project;
-  }
-}
-
-/// A [ProcessService] that records calls instead of running `flutter`/`dart`.
-class FakeProcessService extends ProcessService {
-  final List<List<String>> dartCalls = [];
-  final List<List<String>> pubAddCalls = [];
-  int pubGetCalls = 0;
-
-  /// Called with the arguments of every `dart` call, before it returns.
-  void Function(List<String> args)? onDart;
-
-  /// Decides the exit code of a `dart` call (default 0).
-  int Function(List<String> args)? dartExitCode;
-
-  int pubAddExitCode = 0;
-
-  @override
-  Future<ProcessResult> runDart(
-    List<String> args, {
-    String? workingDirectory,
-  }) async {
-    dartCalls.add(args);
-    onDart?.call(args);
-    final code = dartExitCode?.call(args) ?? 0;
-    return ProcessResult(0, code, '', code == 0 ? '' : 'worker exploded');
-  }
-
-  @override
-  Future<ProcessResult> runFlutterPubAdd({
-    required String projectPath,
-    required List<String> packages,
-    bool dev = false,
-  }) async {
-    pubAddCalls.add([if (dev) '--dev', ...packages]);
-    return ProcessResult(
-      0,
-      pubAddExitCode,
-      '',
-      pubAddExitCode == 0 ? '' : 'version solving failed',
-    );
-  }
-
-  @override
-  Future<ProcessResult> runFlutterPubGet({required String projectPath}) async {
-    pubGetCalls++;
-    return ProcessResult(0, 0, '', '');
   }
 }

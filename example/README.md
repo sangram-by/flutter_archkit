@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/Sangramdeve/flutter_archkit/master/cover.svg" alt="Flutter ArchKit Logo" width="100%" />
+  <img src="https://raw.githubusercontent.com/sangram-by/flutter_archkit/master/cover.svg" alt="Flutter ArchKit Logo" width="100%" />
 </p>
 
 # Flutter ArchKit Architecture Example App
@@ -63,6 +63,17 @@ archkit feature user_profile
 This example project includes a pre-configured `flavor.yaml`:
 
 ```yaml
+# Optional shared brand (icons + splash). See ../doc/branding.md
+# brand:
+#   icon:
+#     image: "assets/logo.png"
+#     adaptive_background: "#1E78DC"
+#     adaptive_foreground: "assets/logo.png"
+#   splash:
+#     color: "#1E78DC"
+#     image: "assets/logo.png"
+#     auto_pad: true
+
 flavors:
   dev:
     app:
@@ -91,7 +102,12 @@ archkit flavor
 
 # Or via Dart run
 dart run flutter_archkit:setup_flavor
+
+# Icons / splash only (Android & iOS, no extra packages)
+# archkit flavor --only icon,splash
 ```
+
+Full brand options: [Branding Guide](../doc/branding.md).
 
 ---
 

@@ -1,17 +1,18 @@
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
-import 'package:yaml/yaml.dart';
 
-import '../services/process_service.dart';
+import '../flavor/ios/ios_brand_patcher.dart';
 import 'brand_backup.dart';
 import 'brand_config.dart';
 import 'brand_exceptions.dart';
 import 'brand_target.dart';
 import 'brand_validator.dart';
-import 'icon_yaml_builder.dart';
-import 'splash_image_padder.dart';
-import 'splash_yaml_builder.dart';
+import 'native/android_icons.dart';
+import 'native/android_splash.dart';
+import 'native/ios_icons.dart';
+import 'native/ios_project.dart';
+import 'native/ios_splash.dart';
 
 /// The parts of the brand pipeline that can be run on their own.
 enum BrandStep { icon, splash }
@@ -34,13 +35,14 @@ class BrandRunSummary {
   bool get isEmpty => iconTargets.isEmpty && splashTargets.isEmpty;
 }
 
-/// Generates launcher icons and native splash screens by driving
-/// `flutter_launcher_icons` and `flutter_native_splash`.
+/// Generates Android and iOS launcher icons and native splash screens.
 ///
-/// The pipeline, in order: validate, back up, install missing worker packages,
-/// run the optional [run] `beforeBrand` step (rename / flavor setup), write the
-/// worker YAML files, run the workers, `flutter pub get`, clean up. Any failure
-/// restores the backup.
+/// Files are written by archkit itself (see the `native/` folder). No
+/// packages are added to the app and no external tool runs.
+///
+/// The pipeline, in order: validate, back up, run the optional `beforeBrand`
+/// step (rename or flavor setup), write the icons and splash files. Any
+/// failure restores the backup.
 class BrandGenerator {
   /// Extra paths that the flavor generators modify; they are backed up too when
   /// the flavor setup runs inside [run].
@@ -51,32 +53,32 @@ class BrandGenerator {
     '.run',
   ];
 
-  static const _iconPackage = 'flutter_launcher_icons';
-  static const _splashPackage = 'flutter_native_splash';
-  static const _tempDirectory = '.dart_tool/archkit';
-
   final String projectRoot;
   final List<BrandTarget> targets;
   final Set<BrandStep> steps;
   final bool backup;
-  final bool keepConfigs;
   final List<String> extraBackupTargets;
-  final ProcessService processService;
   final void Function(String message) log;
   final void Function(String message) warn;
+
+  final Set<String> _warnedUnsupported = {};
+  final Set<String> _emitted = {};
+
+  /// Prints [message] once per run. Several writers check the same source
+  /// image, so the same warning would otherwise repeat.
+  void _warnOnce(String message) {
+    if (_emitted.add(message)) warn(message);
+  }
 
   BrandGenerator({
     required this.projectRoot,
     required this.targets,
     Set<BrandStep>? steps,
     this.backup = true,
-    this.keepConfigs = false,
     this.extraBackupTargets = const [],
-    ProcessService? processService,
     void Function(String message)? log,
     void Function(String message)? warn,
   })  : steps = steps ?? BrandStep.values.toSet(),
-        processService = processService ?? ProcessService(),
         log = log ?? _printLine,
         warn = warn ?? _printLine;
 
@@ -97,8 +99,8 @@ class BrandGenerator {
 
   /// Runs the pipeline.
   ///
-  /// [beforeBrand] is awaited after the backup is taken and before any
-  /// worker runs, so a rename or flavor setup is rolled back together with the
+  /// [beforeBrand] is awaited after the backup is taken and before any file is
+  /// written, so a rename or flavor setup is rolled back together with the
   /// brand step if something fails. It is also awaited when there is no icon or
   /// splash to generate, in which case no backup is taken.
   ///
@@ -131,12 +133,9 @@ class BrandGenerator {
         : null;
     await snapshot?.create();
 
-    final generatedFiles = <String>[];
-    var succeeded = false;
     try {
       await beforeBrand?.call();
-      final summary = await _generate(generatedFiles);
-      succeeded = true;
+      final summary = await _generate();
       await snapshot?.discard();
       return summary;
     } catch (error) {
@@ -158,12 +157,10 @@ class BrandGenerator {
         error is BrandException ? error.message : error.toString(),
         rolledBack: rolledBack,
       );
-    } finally {
-      await _cleanup(generatedFiles, keepConfigs: succeeded && keepConfigs);
     }
   }
 
-  Future<BrandRunSummary> _generate(List<String> generatedFiles) async {
+  Future<BrandRunSummary> _generate() async {
     final iconTargets = _adaptTargets(_iconTargets, forIcon: true);
     final splashTargets = _adaptTargets(_splashTargets, forIcon: false);
 
@@ -173,26 +170,11 @@ class BrandGenerator {
       return BrandRunSummary.nothing;
     }
 
-    await _ensureWorkerPackages(
-      needIcons: iconTargets.isNotEmpty,
-      needSplash: splashTargets.isNotEmpty,
-    );
-
-    if (iconTargets.isNotEmpty) {
-      await _generateIcons(iconTargets, generatedFiles);
+    for (final target in iconTargets) {
+      await _writeIcon(target);
     }
-    if (splashTargets.isNotEmpty) {
-      await _generateSplash(splashTargets, generatedFiles);
-    }
-
-    log('📦 Syncing dependencies (dart pub get)...');
-    final pubGet = await processService.runDart(
-      ['pub', 'get'],
-      workingDirectory: projectRoot,
-    );
-    if (pubGet.exitCode != 0) {
-      warn('⚠️  "dart pub get" failed. Run it manually.\n'
-          '${_tail(pubGet)}');
+    for (final target in splashTargets) {
+      await _writeSplash(target);
     }
 
     return BrandRunSummary(
@@ -214,12 +196,10 @@ class BrandGenerator {
     for (final target in input) {
       if (forIcon) {
         final icon = target.brand.icon!;
+        _warnUnsupported(target, icon.web, icon.windows, icon.macos);
         final android = icon.androidEnabled && hasAndroid;
         final ios = icon.iosEnabled && hasIos;
-        final webOnly = icon.web == true ||
-            icon.windows == true ||
-            icon.macos == true;
-        if (!android && !ios && !webOnly) {
+        if (!android && !ios) {
           warn('⚠️  Skipping the icon for ${target.label}: no android/ios '
               'folder to generate it for.');
           continue;
@@ -234,9 +214,10 @@ class BrandGenerator {
         ));
       } else {
         final splash = target.brand.splash!;
+        _warnUnsupported(target, splash.web, null, null);
         final android = splash.androidEnabled && hasAndroid;
         final ios = splash.iosEnabled && hasIos;
-        if (!android && !ios && splash.web != true) {
+        if (!android && !ios) {
           warn('⚠️  Skipping the splash for ${target.label}: no android/ios '
               'folder to generate it for.');
           continue;
@@ -254,180 +235,80 @@ class BrandGenerator {
     return result;
   }
 
-  /// Adds the worker packages to the project's dev dependencies when missing.
-  Future<void> _ensureWorkerPackages({
-    required bool needIcons,
-    required bool needSplash,
-  }) async {
-    final declared = _declaredPackages();
-    final missing = <String>[
-      if (needIcons && !declared.contains(_iconPackage)) _iconPackage,
-      if (needSplash && !declared.contains(_splashPackage)) _splashPackage,
+  void _warnUnsupported(
+    BrandTarget target,
+    bool? web,
+    bool? windows,
+    bool? macos,
+  ) {
+    final platforms = [
+      if (web == true) 'web',
+      if (windows == true) 'windows',
+      if (macos == true) 'macos',
     ];
+    if (platforms.isEmpty) return;
+    final key = '${target.label}:${platforms.join(',')}';
+    if (!_warnedUnsupported.add(key)) return;
+    warn('⚠️  ${platforms.join(', ')} icons and splash are not generated yet. '
+        'Skipped for ${target.label}.');
+  }
 
-    if (missing.isEmpty) {
-      log('✅ Worker packages already present.');
-      return;
+  Future<void> _writeIcon(BrandTarget target) async {
+    final icon = target.brand.icon!;
+    final flavor = target.flavor;
+    log('🎨 Generating launcher icons for ${target.label}...');
+
+    if (icon.androidEnabled) {
+      AndroidIconWriter(
+        projectRoot: projectRoot,
+        resRoot: _androidResRoot(flavor),
+        warn: _warnOnce,
+      ).write(icon);
     }
 
-    log('📦 Adding dev dependencies: ${missing.join(', ')}...');
-    final result = await processService.runFlutterPubAdd(
-      projectPath: projectRoot,
-      packages: missing,
-      dev: true,
-    );
-    if (result.exitCode != 0) {
-      throw BrandRunException(
-        'Could not add ${missing.join(' and ')} to pubspec.yaml '
-        '(exit ${result.exitCode}).\n${_tail(result)}',
-      );
+    if (icon.iosEnabled) {
+      final setName = flavor == null ? 'AppIcon' : 'AppIcon-$flavor';
+      final written = IosIconWriter(projectRoot: projectRoot, warn: _warnOnce)
+          .write(icon, setName: setName);
+      if (written && flavor != null) {
+        await IosProjectEditor(projectRoot)
+            .setAppIconSet(flavor: flavor, setName: setName);
+      }
     }
   }
 
-  Set<String> _declaredPackages() {
-    final file = File(p.join(projectRoot, 'pubspec.yaml'));
-    final names = <String>{};
-    try {
-      final doc = loadYaml(file.readAsStringSync());
-      if (doc is YamlMap) {
-        for (final section in const [
-          'dependencies',
-          'dev_dependencies',
-          'dependency_overrides',
-        ]) {
-          final node = doc[section];
-          if (node is YamlMap) {
-            names.addAll(node.keys.map((k) => k.toString()));
-          }
+  Future<void> _writeSplash(BrandTarget target) async {
+    final splash = target.brand.splash!;
+    final flavor = target.flavor;
+    log('💦 Generating native splash screens for ${target.label}...');
+
+    if (splash.androidEnabled) {
+      AndroidSplashWriter(
+        projectRoot: projectRoot,
+        resRoot: _androidResRoot(flavor),
+      ).write(splash);
+    }
+
+    if (splash.iosEnabled) {
+      final storyboard = flavor == null
+          ? 'LaunchScreen'
+          : IosBrandPatcher.storyboardName(flavor);
+      final suffix =
+          flavor == null ? '' : storyboard.substring('LaunchScreen'.length);
+      final fileName = IosSplashWriter(projectRoot: projectRoot, suffix: suffix)
+          .write(splash);
+      if (fileName != 'LaunchScreen.storyboard') {
+        try {
+          await IosProjectEditor(projectRoot).registerStoryboard(fileName);
+        } catch (error) {
+          warn('⚠️  Could not add $fileName to ios/Runner.xcodeproj. Add it to '
+              'the Runner target in Xcode.\n   $error');
         }
       }
-    } on YamlException {
-      // An unreadable pubspec is reported by `flutter pub add` below.
-    }
-    return names;
-  }
-
-  Future<void> _generateIcons(
-    List<BrandTarget> iconTargets,
-    List<String> generatedFiles,
-  ) async {
-    log('🎨 Generating launcher icons for '
-        '${iconTargets.map((t) => t.label).join(', ')}...');
-
-    for (final target in iconTargets) {
-      final name = IconYamlBuilder.fileName(target.flavor);
-      File(p.join(projectRoot, name))
-          .writeAsStringSync(IconYamlBuilder.build(target.brand.icon!));
-      generatedFiles.add(name);
-    }
-
-    // With flavor files present, flutter_launcher_icons generates every
-    // flavor on its own, so no extra arguments are needed.
-    await _runWorker(
-      'flutter_launcher_icons',
-      ['run', _iconPackage],
-    );
-  }
-
-  Future<void> _generateSplash(
-    List<BrandTarget> splashTargets,
-    List<String> generatedFiles,
-  ) async {
-    log('💦 Generating native splash screens for '
-        '${splashTargets.map((t) => t.label).join(', ')}...');
-
-    for (final target in splashTargets) {
-      final splash = target.brand.splash!;
-      String? android12Image;
-      String? android12DarkImage;
-
-      if (splash.autoPadEnabled && splash.androidEnabled) {
-        android12Image = _padAndroid12(
-          target,
-          source: splash.android12?.image ?? splash.image,
-          fileName: 'android12.png',
-        );
-        android12DarkImage = _padAndroid12(
-          target,
-          source: splash.android12?.darkImage ?? splash.darkImage,
-          fileName: 'android12_dark.png',
-        );
-      }
-
-      final name = SplashYamlBuilder.fileName(target.flavor);
-      File(p.join(projectRoot, name)).writeAsStringSync(
-        SplashYamlBuilder.build(
-          splash,
-          android12Image: android12Image,
-          android12DarkImage: android12DarkImage,
-        ),
-      );
-      generatedFiles.add(name);
-    }
-
-    final flavors = splashTargets
-        .map((t) => t.flavor)
-        .whereType<String>()
-        .toList();
-    await _runWorker('flutter_native_splash', [
-      'run',
-      '$_splashPackage:create',
-      if (flavors.length == 1) ...['--flavor', flavors.single],
-      if (flavors.length > 1) ...['--flavors', flavors.join(',')],
-    ]);
-  }
-
-  /// Pads [source] into the Android 12 safe zone and returns the project
-  /// relative path of the padded copy, or `null` when there is no [source].
-  String? _padAndroid12(
-    BrandTarget target, {
-    required String? source,
-    required String fileName,
-  }) {
-    if (source == null) return null;
-    final relative = p.posix.join(_tempDirectory, target.id, fileName);
-    SplashImagePadder.pad(
-      sourcePath: p.isAbsolute(source) ? source : p.join(projectRoot, source),
-      outputPath: p.join(projectRoot, relative),
-      scaling: target.brand.splash!.effectiveScaling,
-    );
-    return relative;
-  }
-
-  Future<void> _runWorker(String label, List<String> dartArgs) async {
-    final result = await processService.runDart(
-      dartArgs,
-      workingDirectory: projectRoot,
-    );
-    if (result.exitCode != 0) {
-      throw BrandRunException(
-        '$label failed (exit ${result.exitCode}).\n${_tail(result)}',
-      );
     }
   }
 
-  Future<void> _cleanup(
-    List<String> generatedFiles, {
-    required bool keepConfigs,
-  }) async {
-    if (!keepConfigs) {
-      for (final name in generatedFiles) {
-        final file = File(p.join(projectRoot, name));
-        if (await file.exists()) await file.delete();
-      }
-    }
-    final temp = Directory(p.join(projectRoot, _tempDirectory));
-    if (await temp.exists()) await temp.delete(recursive: true);
-  }
-
-  /// The last lines of a process' output, for error messages.
-  static String _tail(ProcessResult result, {int lines = 15}) {
-    final output = '${result.stdout}\n${result.stderr}'
-        .split('\n')
-        .map((l) => l.trimRight())
-        .where((l) => l.isNotEmpty)
-        .toList();
-    final start = output.length > lines ? output.length - lines : 0;
-    return output.sublist(start).map((l) => '   $l').join('\n');
-  }
+  static String _androidResRoot(String? flavor) => flavor == null
+      ? 'android/app/src/main/res'
+      : 'android/app/src/$flavor/res';
 }

@@ -7,7 +7,7 @@
 /// a value from the base.
 library;
 
-/// App launcher icon settings (consumed by `flutter_launcher_icons`).
+/// App launcher icon settings (written by the `native/` icon writers).
 class IconConfig {
   final String? image;
   final String? androidImage;
@@ -117,8 +117,7 @@ class IconConfig {
   int get hashCode => toMap().toString().hashCode;
 }
 
-/// Android 12+ splash settings (the `android_12:` block of
-/// `flutter_native_splash`).
+/// Android 12+ splash settings (the `android_12:` block of the splash section).
 class Android12SplashConfig {
   final String? color;
   final String? image;
@@ -182,7 +181,7 @@ class Android12SplashConfig {
   }
 }
 
-/// Native splash screen settings (consumed by `flutter_native_splash`).
+/// Native splash screen settings (written by the `native/` splash writers).
 class SplashConfig {
   final String? color;
   final String? image;
@@ -309,8 +308,8 @@ class SplashConfig {
   SplashConfig merge(SplashConfig? override) {
     if (override == null) return this;
     final merged = {...toMap(), ...override.toMap()};
-    final a12 = (android12 ?? const Android12SplashConfig())
-        .merge(override.android12);
+    final a12 =
+        (android12 ?? const Android12SplashConfig()).merge(override.android12);
     if (a12.isEmpty) {
       merged.remove('android_12');
     } else {

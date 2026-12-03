@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/Sangramdeve/flutter_archkit/master/cover.svg" alt="Flutter ArchKit Logo" width="100%" />
+  <img src="https://raw.githubusercontent.com/sangram-by/flutter_archkit/master/cover.svg" alt="Flutter ArchKit Logo" width="100%" />
 </p>
 
 # Flutter ArchKit
@@ -14,7 +14,7 @@
   <a href="https://pub.dev/packages/flutter_archkit/score"><img src="https://img.shields.io/pub/likes/flutter_archkit?style=flat-square&color=blue" alt="Pub Likes"></a>
   <a href="https://opensource.org/licenses/MIT"><img src="https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square" alt="License: MIT"></a>
   <a href="https://dart.dev"><img src="https://img.shields.io/badge/Dart-SDK%20%3E%3D3.0.0-0175C2.svg?style=flat-square" alt="Dart SDK"></a>
-  <a href="https://flutter.dev"><img src="https://img.shields.io/badge/Platform-Android%20%7C%20iOS-teal.svg?style=flat-square" alt="Platforms"></a>
+  <a href="https://flutter.dev"><img src="https://img.shields.io/badge/CLI-Flutter-teal.svg?style=flat-square" alt="Flutter CLI"></a>
 </p>
 
 ---
@@ -31,7 +31,7 @@ Whether starting a greenfield project or scaling an existing production codebase
 - 🌐 **Network Layer**: Scaffolds production Dio HTTP client with generic `ApiResponse<T>`, custom `ApiException`, interceptors, and typed contracts.
 - 🎯 **Multi-Flavor Environments**: Configures Android Flavors, iOS Schemes & `.xcconfig`, Dart `ServerConfig`, VS Code `launch.json`, and Android Studio run configurations.
 - ✏️ **App & Package Renamer**: Changes the app name and package / bundle ID across Android, iOS, Web, macOS, Windows, and Linux.
-- 🎨 **App Icon & Native Splash**: Generates launcher icons and native splash screens (per flavor, too) from the same YAML, with validation and automatic rollback.
+- 🎨 **App Icon & Native Splash**: Writes Android and iOS launcher icons and splash screens from the same YAML (no extra packages). Supports adaptive icons, dark splash, Android 12 `auto_pad`, per-flavor overrides, validation, and automatic rollback.
 
 ---
 
@@ -66,6 +66,7 @@ Explore dedicated, in-depth documentation guides for each architecture pattern a
   - [5. `@Archkit` Code Generation (`archkit generate`)](#5-smart-archkit-code-generation-archkit-generate)
   - [6. Multi-Flavor Configuration (`archkit flavor`)](#6-multi-flavor-configuration-archkit-flavor)
   - [7. App & Package Renamer (`archkit rename`)](#7-app--package-renamer-archkit-rename)
+  - [8. App Icon & Native Splash (`icon:` / `splash:`)](#8-app-icon--native-splash-icon--splash)
 - [Directory Structures](#-directory-structures)
 - [Example Application](#-example-application)
 - [Contributing & Issues](#-contributing--issues)
@@ -84,7 +85,7 @@ Explore dedicated, in-depth documentation guides for each architecture pattern a
 | **Code Generation** | **`@Archkit` annotation parser**: Cascading generation of UseCases, Repositories, Remote DataSources, and Service interfaces |
 | **Multi-Flavor** | **Android** (`flavor.gradle.kts`), **iOS** (XCConfig, Schemes, `project.pbxproj`), **Dart** (`ServerConfig`), **IDE Run Configs** (VS Code & Android Studio) |
 | **App & Package Renamer** | **All 6 Platforms**: Android, iOS, Web, macOS, Windows, Linux + automated conversion to `flavor.yaml` |
-| **App Icon & Native Splash** | Powered by **`flutter_launcher_icons`** and **`flutter_native_splash`**: adaptive icons, dark-mode splash, Android 12 `auto_pad`, per-flavor overrides, validation, and rollback |
+| **App Icon & Native Splash** | Generated natively for Android and iOS (no extra packages): adaptive icons, dark-mode splash, Android 12 `auto_pad`, per-flavor overrides, validation, and rollback |
 | **Configuration** | **Smart `.metadata` tracking**: Auto-detects project architecture without passing repetitive flags |
 
 ---
@@ -358,17 +359,6 @@ This automatically modifies:
 - **Windows**: `windows/runner/Runner.rc` (`FileDescription`, `InternalName`, `ProductName`) and `windows/runner/main.cpp`.
 - **Linux**: `linux/my_application.cc` (`gtk_header_bar_set_title`, `gtk_window_set_title`) and `linux/CMakeLists.txt` (`APPLICATION_ID`).
 
-#### App Icon & Native Splash Screen
-
-When `rename.yaml` has an `icon:` and/or `splash:` section, `archkit rename` also generates launcher icons and the native splash screen by delegating to [`flutter_launcher_icons`](https://pub.dev/packages/flutter_launcher_icons) and [`flutter_native_splash`](https://pub.dev/packages/flutter_native_splash). Those packages are added to your `dev_dependencies` automatically when missing.
-
-- The config is validated first (missing files, bad colors, unknown keys), with every problem reported at once.
-- The project is backed up before the run and **rolled back automatically** if any step fails (`--no-backup` to skip).
-- `--keep-configs` keeps the generated worker YAML files for debugging.
-- `auto_pad: true` pads the Android 12 splash image so it is not cropped by the circular mask.
-
-See the full **[Branding Guide](doc/branding.md)** for every option.
-
 #### Step 3: Transition to Multi-Flavor Environments (`archkit flavor --init`)
 If you decide to enable multi-flavor environments later, simply run:
 
@@ -378,9 +368,39 @@ archkit flavor --init
 dart run flutter_archkit:setup_flavor --init
 ```
 
-`flutter_archkit` will **automatically detect** your existing `rename.yaml` (or `rename.yml`), generate a `flavor.yaml` pre-configured with `dev` and `prod` environments matching your desired app and package names, and **automatically remove `rename.yaml`**.
+`flutter_archkit` will **automatically detect** your existing `rename.yaml` (or `rename.yml`), generate a `flavor.yaml` pre-configured with `dev` and `prod` environments matching your desired app and package names, and **automatically remove `rename.yaml`**. Your `icon:` and `splash:` sections are carried over into a shared `brand:` section.
 
-Your `icon:` and `splash:` sections are carried over into a shared `brand:` section. Each flavor can then override any icon or splash key:
+---
+
+### 8. App Icon & Native Splash (`icon:` / `splash:`)
+
+Generate Android and iOS launcher icons and native splash screens from `rename.yaml` or `flavor.yaml`. archkit writes the files itself: **no packages are added** to your app and **no external tool runs**.
+
+```bash
+# Icons + splash only (skip rename)
+archkit rename --only icon,splash
+
+# Per-flavor icons + splash (with or without flavor setup)
+archkit flavor --only icon,splash
+```
+
+Minimal `rename.yaml` brand block:
+
+```yaml
+icon:
+  image: "assets/logo.png"                 # 1024x1024 PNG recommended
+  adaptive_background: "#1E78DC"           # hex color or image path
+  adaptive_foreground: "assets/logo.png"   # prefer a transparent PNG
+  remove_alpha_ios: true
+
+splash:
+  color: "#1E78DC"
+  image: "assets/logo.png"
+  dark_color: "#0B2A4F"
+  auto_pad: true                           # pads the Android 12 circle icon
+```
+
+In `flavor.yaml`, put shared settings under `brand:` and override per flavor:
 
 ```yaml
 brand:
@@ -388,17 +408,34 @@ brand:
     image: "assets/logo.png"
   splash:
     color: "#1E78DC"
+    auto_pad: true
 
 flavors:
   dev:
     # ...
     icon:
-      image: "assets/logo_dev.png"   # dev-only icon
+      image: "assets/logo_dev.png"
     splash:
-      color: "#E67814"               # dev-only splash color
+      color: "#E67814"
 ```
 
-From then on, `flavor.yaml` is your single source of truth for all app names, bundle IDs, icons, splash screens, and multi-environment configurations!
+What you get:
+
+| Platform | Output |
+| :--- | :--- |
+| **Android icons** | `mipmap-* / ic_launcher.png`, adaptive `ic_launcher.xml`, optional monochrome |
+| **Android splash** | `launch_background.xml` (+ `drawable-v21`), `LaunchTheme`, Android 12 `values-v31`, dark variants |
+| **iOS icons** | `AppIcon` or `AppIcon-<flavor>` asset set |
+| **iOS splash** | `LaunchScreen` / `LaunchScreen<Flavor>.storyboard` + image sets |
+
+Safety defaults:
+
+- Config is validated first (missing files, bad colors, unknown keys); every problem is reported at once.
+- The project is backed up and **rolled back automatically** if any step fails (`--no-backup` to skip).
+- Leftover files from older icon / splash tools (duplicate colors, density overrides) are cleaned so the build does not fail or hide the new assets.
+- Web, Windows, and macOS are skipped with a warning for now.
+
+See the full **[Branding Guide](doc/branding.md)** for every key, flags, and troubleshooting.
 
 ---
 
@@ -426,8 +463,8 @@ flutter run
 ## 🤝 Contributing & Issues
 
 Contributions, feature suggestions, and bug reports are welcome!
-- 🐛 **Report Issues**: [GitHub Issue Tracker](https://github.com/Sangramdeve/flutter_archkit/issues)
-- 💡 **Source Code**: [GitHub Repository](https://github.com/Sangramdeve/flutter_archkit)
+- 🐛 **Report Issues**: [GitHub Issue Tracker](https://github.com/sangram-by/flutter_archkit/issues)
+- 💡 **Source Code**: [GitHub Repository](https://github.com/sangram-by/flutter_archkit)
 
 ---
 
